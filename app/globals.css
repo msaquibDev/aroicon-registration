@@ -806,6 +806,53 @@ h1 {
   padding: 34px;
   text-align: center;
 }
+.payment-result-card {
+  max-width: 620px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 34px #17243d0b;
+}
+.payment-result-card.pending .success-icon {
+  background: #fff4d6;
+  color: #946200;
+}
+.payment-result-card.failed .success-icon {
+  background: #ffebe9;
+  color: #b42318;
+}
+.payment-result-card.unknown .success-icon {
+  background: #eaf2f8;
+  color: #155e8a;
+}
+.payment-result-details {
+  max-width: 430px;
+  margin: 0 auto 22px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #f8fafc;
+  text-align: left;
+}
+.payment-result-details p {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 5px 0;
+  color: #64748b;
+  font-size: 13px;
+}
+.payment-result-details b {
+  color: #172b4d;
+  text-align: right;
+}
+.payment-result-actions {
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.payment-result-error {
+  margin: -10px auto 18px;
+}
 .success-icon {
   margin: 0 auto 13px;
   width: 52px;

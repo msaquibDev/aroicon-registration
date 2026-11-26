@@ -1,0 +1,59 @@
+<!--
+Subject: AROICON 2026 registration payment update
+Create a ZeptoMail HTML template and paste this as its HTML body.
+Use the template key/alias in ZEPTO_TEMPLATE_KEY.
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AROICON 2026 registration update</title>
+  </head>
+  <body style="margin:0;background:#f3f6fa;font-family:Arial,Helvetica,sans-serif;color:#172b4d;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f6fa;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+          <tr><td style="background:#155e8a;padding:24px 30px;color:#ffffff;font-size:22px;font-weight:700;">AROICON 2026</td></tr>
+          <tr><td style="padding:30px;">
+            <p style="margin:0 0 16px;font-size:15px;">Hello {{name}},</p>
+
+            {{#is_success}}
+            <h1 style="margin:0 0 12px;font-size:24px;color:#137547;">Your registration is confirmed</h1>
+            <p style="margin:0 0 22px;line-height:1.6;color:#475569;">We have confirmed your payment. Your place at AROICON 2026 is registered. Keep your registration ID below for event check-in.</p>
+            {{/is_success}}
+
+            {{#is_pending}}
+            <h1 style="margin:0 0 12px;font-size:24px;color:#9a6700;">Your payment is being verified</h1>
+            <p style="margin:0 0 22px;line-height:1.6;color:#475569;">Cashfree has not sent us a final payment result yet. Your registration is pending. Please do not make another payment while this status is pending. If your bank account was debited, allow time for confirmation before retrying.</p>
+            {{/is_pending}}
+
+            {{#is_failed}}
+            <h1 style="margin:0 0 12px;font-size:24px;color:#b42318;">Payment was not completed</h1>
+            <p style="margin:0 0 22px;line-height:1.6;color:#475569;">Cashfree reports that this payment attempt failed, so your registration is not confirmed yet. If your account was debited, please wait for the bank reversal or contact our registration team before trying again. If there was no debit, you can return to the registration page to try again.</p>
+            {{/is_failed}}
+
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+              <tr><td style="padding:12px 14px;color:#64748b;">Registration ID</td><td align="right" style="padding:12px 14px;font-weight:700;">{{registration_id}}</td></tr>
+              <tr><td style="padding:12px 14px;color:#64748b;border-top:1px solid #e2e8f0;">Category</td><td align="right" style="padding:12px 14px;border-top:1px solid #e2e8f0;">{{category}}</td></tr>
+              <tr><td style="padding:12px 14px;color:#64748b;border-top:1px solid #e2e8f0;">Amount</td><td align="right" style="padding:12px 14px;border-top:1px solid #e2e8f0;font-weight:700;">{{amount}}</td></tr>
+              <tr><td style="padding:12px 14px;color:#64748b;border-top:1px solid #e2e8f0;">Event</td><td align="right" style="padding:12px 14px;border-top:1px solid #e2e8f0;">{{event_date}} · {{event_location}}</td></tr>
+            </table>
+
+            {{#show_retry}}
+            <p style="margin:24px 0;text-align:center;">
+              <a href="{{action_url}}" style="display:inline-block;padding:13px 22px;background:#155e8a;color:#ffffff;text-decoration:none;border-radius:7px;font-weight:700;">Return to registration</a>
+            </p>
+            {{/show_retry}}
+
+            {{#is_success}}
+            <p style="margin:24px 0 0;line-height:1.6;color:#475569;">We look forward to welcoming you to {{event_name}} in {{event_location}}.</p>
+            {{/is_success}}
+            <p style="margin:24px 0 0;line-height:1.6;color:#475569;">Need help? Contact <a href="mailto:{{support_email}}" style="color:#155e8a;">{{support_email}}</a>.</p>
+          </td></tr>
+          <tr><td style="padding:18px 30px;background:#f8fafc;color:#64748b;font-size:12px;line-height:1.5;">Association of Radiation Oncologists of India · AROICON 2026<br />This is an automated registration update.</td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>

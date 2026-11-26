@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { cashfreeConfig, cashfreeHeaders, getAppUrl } from "@/lib/cashfree";
 import { getDatabase } from "@/lib/mongodb";
+import { sendPaymentStatusEmailOnce } from "@/lib/zeptomail";
 
 const registrationSchema = z
   .object({
@@ -115,6 +116,7 @@ export async function POST(request: Request) {
         { cashfreeOrderId: orderId },
         { $set: { paymentStatus: "INITIATION_FAILED", updatedAt: new Date() } },
       );
+      await sendPaymentStatusEmailOnce(registrations, orderId, "FAILED", getAppUrl(request));
       console.error("Cashfree order creation failed", gatewayOrder);
       return Response.json({ error: "Could not start payment. Please try again." }, { status: 502 });
     }
@@ -123,6 +125,8 @@ export async function POST(request: Request) {
       { cashfreeOrderId: orderId },
       { $set: { cashfreePaymentSessionId: gatewayOrder.payment_session_id, updatedAt: new Date() } },
     );
+
+    await sendPaymentStatusEmailOnce(registrations, orderId, "PENDING", getAppUrl(request));
 
     return Response.json({
       orderId,

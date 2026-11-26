@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getDatabase } from "@/lib/mongodb";
+import { sendPaymentStatusEmailOnce } from "@/lib/zeptomail";
 
 export async function POST(request: Request) {
   const secret = process.env.CASHFREE_SECRET_KEY;
@@ -41,14 +42,54 @@ export async function POST(request: Request) {
       paidAmount === registration.amount &&
       paidCurrency === registration.currency
     ) {
-      await registrations.updateOne(
+      const result = await registrations.updateOne(
         { cashfreeOrderId: orderId, paymentStatus: { $ne: "PAID" } },
-        { $set: { paymentStatus: "PAID", paidAt: new Date(), updatedAt: new Date() } },
+        {
+          $set: {
+            paymentStatus: "PAID",
+            paidAt: new Date(),
+            latestCashfreePaymentId: String(event?.data?.payment?.cf_payment_id ?? ""),
+            updatedAt: new Date(),
+          },
+        },
       );
+      if (result.modifiedCount > 0) {
+        await sendPaymentStatusEmailOnce(
+          registrations,
+          orderId,
+          "PAID",
+          process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
+          String(event?.data?.payment?.cf_payment_id ?? ""),
+        );
+      }
     } else if (paymentStatus === "FAILED" || paymentStatus === "USER_DROPPED") {
-      await registrations.updateOne(
-        { cashfreeOrderId: orderId, paymentStatus: "PENDING" },
-        { $set: { paymentStatus: paymentStatus, updatedAt: new Date() } },
+      const paymentId = String(event?.data?.payment?.cf_payment_id ?? "");
+      const result = await registrations.updateOne(
+        { cashfreeOrderId: orderId, paymentStatus: { $ne: "PAID" } },
+        {
+          $set: {
+            paymentStatus: "FAILED",
+            latestCashfreePaymentId: paymentId,
+            updatedAt: new Date(),
+          },
+        },
+      );
+      if (result.modifiedCount > 0) {
+        await sendPaymentStatusEmailOnce(
+          registrations,
+          orderId,
+          "FAILED",
+          process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
+          paymentId,
+        );
+      }
+    } else if (paymentStatus === "PENDING") {
+      await sendPaymentStatusEmailOnce(
+        registrations,
+        orderId,
+        "PENDING",
+        process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
+        String(event?.data?.payment?.cf_payment_id ?? ""),
       );
     }
     return Response.json({ received: true });

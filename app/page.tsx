@@ -11,13 +11,16 @@ import { jsPDF } from "jspdf";
 import {
   ArrowLeft,
   ArrowRight,
+  AlertCircle,
   BadgeCheck,
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock3,
   Download,
   Mail,
   Phone,
+  RefreshCw,
   Search,
   ShieldCheck,
   UserRound,
@@ -414,8 +417,17 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
   );
 }
 
+type PaymentOutcome = {
+  status: "PENDING" | "FAILED" | "UNKNOWN";
+  message: string;
+  registrationId?: string;
+  amount?: number;
+  paymentSessionId?: string;
+  mode?: "sandbox" | "production";
+};
+
 export default function Home() {
-  const [step, setStep] = useState<"lookup" | "form" | "success">("form");
+  const [step, setStep] = useState<"lookup" | "form" | "paymentStatus" | "success">("form");
   const [lookupValue, setLookupValue] = useState("");
   const [lookupState, setLookupState] = useState<
     "idle" | "loading" | "otpSent" | "missing"
@@ -425,6 +437,7 @@ export default function Home() {
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [pendingOrderId, setPendingOrderId] = useState("");
+  const [paymentOutcome, setPaymentOutcome] = useState<PaymentOutcome | null>(null);
   const [lookupError, setLookupError] = useState("");
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState("");
@@ -557,14 +570,27 @@ export default function Home() {
       if (!response.ok) throw new Error(result.error || "Could not verify payment.");
       if (result.status === "PAID" && result.registration) {
         setRecord(result.registration as RecordData);
+        setPaymentOutcome(null);
         setStep("success");
         setPendingOrderId("");
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
-        setPaymentError("Payment is not confirmed yet. If you completed payment, check again in a moment.");
+        setPaymentOutcome({
+          status: result.status === "FAILED" ? "FAILED" : "PENDING",
+          message: result.message || "Payment is still being verified. Please check again shortly.",
+          registrationId: result.registrationId,
+          amount: result.amount,
+          paymentSessionId: result.paymentSessionId,
+          mode: result.mode,
+        });
+        setStep("paymentStatus");
       }
     } catch (error) {
-      setPaymentError(error instanceof Error ? error.message : "Could not verify payment.");
+      setPaymentOutcome({
+        status: "UNKNOWN",
+        message: error instanceof Error ? error.message : "Could not verify payment.",
+      });
+      setStep("paymentStatus");
     } finally {
       setPaymentLoading(false);
     }
@@ -580,6 +606,7 @@ export default function Home() {
   const submit = form.handleSubmit(async (values) => {
     setPaymentLoading(true);
     setPaymentError("");
+    setPaymentOutcome(null);
     try {
       const response = await fetch("/api/payments/create-order", {
         method: "POST",
@@ -596,6 +623,19 @@ export default function Home() {
       setPaymentLoading(false);
     }
   });
+
+  const retryPayment = async () => {
+    if (!paymentOutcome?.paymentSessionId || !paymentOutcome.mode) return;
+    setPaymentLoading(true);
+    setPaymentError("");
+    try {
+      await openCashfreeCheckout(paymentOutcome.paymentSessionId, paymentOutcome.mode);
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : "Could not reopen Cashfree checkout.");
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
   return (
     <main id="top">
       <div className="page-shell">
@@ -1167,6 +1207,77 @@ export default function Home() {
               form.reset();
             }}
           />
+        )}
+        {step === "paymentStatus" && paymentOutcome && (
+          <section className={`success-card payment-result-card ${paymentOutcome.status.toLowerCase()}`}>
+            <div className="success-details">
+              <div className="success-icon">
+                {paymentOutcome.status === "PENDING" ? (
+                  <Clock3 size={27} />
+                ) : paymentOutcome.status === "FAILED" ? (
+                  <AlertCircle size={27} />
+                ) : (
+                  <RefreshCw size={25} />
+                )}
+              </div>
+              <p className="eyebrow">PAYMENT STATUS</p>
+              <h2>
+                {paymentOutcome.status === "PENDING"
+                  ? "Payment is pending"
+                  : paymentOutcome.status === "FAILED"
+                    ? "Payment was not completed"
+                    : "Payment status unavailable"}
+              </h2>
+              <p className="muted">{paymentOutcome.message}</p>
+              {paymentError && <p className="error payment-result-error" role="alert">{paymentError}</p>}
+              {(paymentOutcome.registrationId || paymentOutcome.amount) && (
+                <div className="payment-result-details">
+                  {paymentOutcome.registrationId && (
+                    <p>Registration ID <b>{paymentOutcome.registrationId}</b></p>
+                  )}
+                  {paymentOutcome.amount && (
+                    <p>Amount <b>{money(paymentOutcome.amount)}</b></p>
+                  )}
+                </div>
+              )}
+              <div className="action-row payment-result-actions">
+                {paymentOutcome.status === "FAILED" && paymentOutcome.paymentSessionId ? (
+                  <button
+                    className="button primary"
+                    type="button"
+                    disabled={paymentLoading}
+                    onClick={() => void retryPayment()}
+                  >
+                    {paymentLoading ? <><span className="spinner" /> Reopening checkout…</> : <>Try payment again <ArrowRight size={17} /></>}
+                  </button>
+                ) : (
+                  <button
+                    className="button primary"
+                    type="button"
+                    disabled={paymentLoading || !pendingOrderId}
+                    onClick={() => void verifyPayment(pendingOrderId)}
+                  >
+                    {paymentLoading ? <><span className="spinner" /> Checking…</> : <>Check payment status <RefreshCw size={16} /></>}
+                  </button>
+                )}
+              </div>
+              {paymentOutcome.status === "FAILED" && (
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => {
+                    setStep("form");
+                    setPaymentError("");
+                  }}
+                >
+                  Return to registration form
+                </button>
+              )}
+              <p className="secure-note">
+                <ShieldCheck size={15} /> We confirm payment status directly with Cashfree.
+              </p>
+            </div>
+          </section>
         )}
         <footer className="footer">
           2026 | All rights reserved | RegistrationTeam.in by SaaScraft Studio
