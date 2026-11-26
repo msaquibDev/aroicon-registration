@@ -68,7 +68,11 @@ const schema = z
       const names = v.companionNames ?? [];
       for (let index = 0; index < Number(v.companions || 0); index += 1) {
         if (!names[index]?.trim())
-          ctx.addIssue({ code: "custom", path: ["companionNames", index], message: "Enter this person's name" });
+          ctx.addIssue({
+            code: "custom",
+            path: ["companionNames", index],
+            message: "Enter this person's name",
+          });
       }
     }
   });
@@ -210,12 +214,25 @@ function BadgeCategorySelect({
 function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
   const qrValue = `AROICON 2026|${data.id}|${data.name}|${data.email}`;
   const download = () => {
-    const svg = document.querySelector("#printable-badge-qr svg") as SVGSVGElement | null;
+    const svg = document.querySelector(
+      "#printable-badge-qr svg",
+    ) as SVGSVGElement | null;
     if (!svg) return;
     const qrSvg = new XMLSerializer().serializeToString(svg);
     const qrViewBox = qrSvg.match(/viewBox="([^"]+)"/)?.[1] ?? "0 0 33 33";
     const qrContents = qrSvg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
-    const xml = (value: string) => value.replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&apos;" })[char] ?? char);
+    const xml = (value: string) =>
+      value.replace(
+        /[&<>\"']/g,
+        (char) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&apos;",
+          })[char] ?? char,
+      );
     const badgeType = xml((data.badgeType ?? "Delegate").toUpperCase());
     const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="556" viewBox="0 0 700 1080"><defs><linearGradient id="orange" x1="0" x2="1"><stop stop-color="#1877a9"/><stop offset="1" stop-color="#155e8a"/></linearGradient></defs><rect x="2" y="2" width="696" height="1076" rx="24" fill="#fff" stroke="#d3d7df" stroke-width="2"/><text x="350" y="98" text-anchor="middle" font-family="Arial,sans-serif" font-size="40" font-weight="700" fill="#151d2d">${xml(data.name)}</text><text x="350" y="151" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" letter-spacing="2" fill="#70798a">REGISTRATION NUMBER</text><rect x="220" y="174" width="260" height="82" rx="18" fill="url(#orange)"/><text x="350" y="228" text-anchor="middle" font-family="Arial,sans-serif" font-size="34" font-weight="700" fill="#fff">${xml(data.id)}</text><rect x="150" y="292" width="400" height="400" rx="24" fill="#fff" stroke="#d3d7df" stroke-width="2"/><svg x="200" y="342" width="300" height="300" viewBox="${qrViewBox}">${qrContents}</svg><text x="350" y="754" text-anchor="middle" font-family="Arial,sans-serif" font-size="25" font-weight="600" fill="#151d2d">46th Annual Conference - AROICON 2026</text><text x="350" y="796" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="#70798a">3-6 December 2026 - Hyderabad</text><rect x="60" y="828" width="580" height="82" rx="20" fill="url(#orange)"/><text x="350" y="882" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="700" fill="#fff">${badgeType}</text><text x="350" y="956" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" fill="#70798a">Scan QR code for verification</text><text x="350" y="990" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" fill="#70798a">Valid for event entry only</text></svg>`;
     const image = new window.Image();
@@ -228,15 +245,19 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${data.id}-badge.jpg`;
-        a.click();
-        URL.revokeObjectURL(url);
-      }, "image/jpeg", 0.96);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${data.id}-badge.jpg`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        "image/jpeg",
+        0.96,
+      );
     };
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
   };
@@ -261,7 +282,9 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
     receipt.setFont("helvetica", "bold");
     receipt.setFontSize(15);
     receipt.text("Amount paid", 20, 115);
-    receipt.text(`INR ${data.amount.toLocaleString("en-IN")}`, 190, 115, { align: "right" });
+    receipt.text(`INR ${data.amount.toLocaleString("en-IN")}`, 190, 115, {
+      align: "right",
+    });
     receipt.setFont("helvetica", "normal");
     receipt.setFontSize(10);
     receipt.setTextColor(100, 112, 130);
@@ -271,73 +294,97 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
   return (
     <section className="success-card">
       <div className="success-details">
-      <div className="success-icon">
-        <Check size={28} />
-      </div>
-      <p className="eyebrow">YOU’RE ALL SET</p>
-      <h2>Registration successful</h2>
-      <p className="muted">
-        Your place at AROICON 2026 is confirmed. We look forward to welcoming
-        you.
-      </p>
-            <div className="badge-preview badge-confirmation">
-        <div className="badge-top">
-          <span>AROICON <b>2026</b></span>
-          <span className="badge-chip">REGISTRATION CONFIRMED</span>
+        <div className="success-icon">
+          <Check size={28} />
         </div>
-        <div className="badge-body">
-          <div>
-            <small>ATTENDEE</small>
-            <h3>{data.name}</h3>
-            <p>{data.category} · Hyderabad, India</p>
-            <small>REGISTRATION ID</small>
-            <strong>{data.id}</strong>
-            <small>3–6 DECEMBER 2026</small>
+        <p className="eyebrow">YOU’RE ALL SET</p>
+        <h2>Registration successful</h2>
+        <p className="muted">
+          Your place at AROICON 2026 is confirmed. We look forward to welcoming
+          you.
+        </p>
+        <div className="badge-preview badge-confirmation">
+          <div className="badge-top">
+            <span>
+              AROICON <b>2026</b>
+            </span>
+            <span className="badge-chip">REGISTRATION CONFIRMED</span>
           </div>
-          <div className="qr-wrap">
-            <QRCodeSVG value={qrValue} size={106} bgColor="#ffffff" fgColor="#172b4d" level="M" />
+          <div className="badge-body">
+            <div>
+              <small>ATTENDEE</small>
+              <h3>{data.name}</h3>
+              <p>{data.category} · Hyderabad, India</p>
+              <small>REGISTRATION ID</small>
+              <strong>{data.id}</strong>
+              <small>3–6 DECEMBER 2026</small>
+            </div>
+            <div className="qr-wrap">
+              <QRCodeSVG
+                value={qrValue}
+                size={106}
+                bgColor="#ffffff"
+                fgColor="#172b4d"
+                level="M"
+              />
+            </div>
+          </div>
+          <div className="badge-bottom">
+            ASSOCIATION OF RADIATION ONCOLOGISTS OF INDIA
           </div>
         </div>
-        <div className="badge-bottom">ASSOCIATION OF RADIATION ONCOLOGISTS OF INDIA</div>
-      </div>
-      <div className="paid-row">
-        <span>
-          Amount paid <b>{money(data.amount)}</b>
-        </span>
-        <span>
-          <BadgeCheck size={16} /> Mock payment confirmed
-        </span>
-      </div>
-      <div className="action-row">
-        <button className="button primary" onClick={download}>
-          <Download size={17} /> Download badge
+        <div className="paid-row">
+          <span>
+            Amount paid <b>{money(data.amount)}</b>
+          </span>
+          <span>
+            <BadgeCheck size={16} /> Mock payment confirmed
+          </span>
+        </div>
+        <div className="action-row">
+          <button className="button primary" onClick={download}>
+            <Download size={17} /> Download badge
+          </button>
+          <button className="button outline" onClick={downloadReceipt}>
+            <Download size={17} /> Download receipt
+          </button>
+        </div>
+        <button className="text-button" onClick={onBack}>
+          <ArrowLeft size={15} /> Back to home
         </button>
-        <button className="button outline" onClick={downloadReceipt}>
-          <Download size={17} /> Download receipt
-        </button>
-      </div>
-      <button className="text-button" onClick={onBack}>
-        <ArrowLeft size={15} /> Back to home
-      </button>
       </div>
       <div className="printable-badge">
         <h2 className="print-badge-name">{data.name}</h2>
         <p className="print-reg-label">REGISTRATION NUMBER</p>
         <div className="print-reg-number">{data.id}</div>
         <div className="print-badge-qr" id="printable-badge-qr">
-          <QRCodeSVG value={qrValue} size={180} bgColor="#ffffff" fgColor="#111111" level="M" />
+          <QRCodeSVG
+            value={qrValue}
+            size={180}
+            bgColor="#ffffff"
+            fgColor="#111111"
+            level="M"
+          />
         </div>
-        <h3 className="print-badge-event">46th Annual Conference - AROICON 2026</h3>
+        <h3 className="print-badge-event">
+          46th Annual Conference - AROICON 2026
+        </h3>
         <p className="print-badge-date">3–6 December 2026 · Hyderabad</p>
-        <div className="print-badge-category">{(data.badgeType ?? "Delegate").toUpperCase()}</div>
-        <p className="print-badge-note">Scan QR code for verification<br/>Valid for event entry only</p>
+        <div className="print-badge-category">
+          {(data.badgeType ?? "Delegate").toUpperCase()}
+        </div>
+        <p className="print-badge-note">
+          Scan QR code for verification
+          <br />
+          Valid for event entry only
+        </p>
       </div>
     </section>
   );
 }
 
 export default function Home() {
-  const [step, setStep] = useState<"lookup" | "form" | "success">("lookup");
+  const [step, setStep] = useState<"lookup" | "form" | "success">("form");
   const [lookupValue, setLookupValue] = useState("");
   const [lookupState, setLookupState] = useState<
     "idle" | "loading" | "otpSent" | "missing"
@@ -393,12 +440,17 @@ export default function Home() {
     const query = lookupValue.trim();
     const isEmail = query.includes("@");
     const email = isEmail ? query.toLowerCase() : "";
-    const mobile = isEmail ? "" : query.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+    const mobile = isEmail
+      ? ""
+      : query.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
     if (!query) {
       setLookupError("Enter your email address or mobile number to continue.");
       return;
     }
-    if ((isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || (!isEmail && !/^[6-9]\d{9}$/.test(mobile))) {
+    if (
+      (isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
+      (!isEmail && !/^[6-9]\d{9}$/.test(mobile))
+    ) {
       setLookupError("Enter a valid email address or 10-digit mobile number.");
       return;
     }
@@ -415,11 +467,12 @@ export default function Home() {
         const savedSingle = localStorage.getItem("aroicon-registration");
         const records = Array.isArray(savedList) ? [...savedList] : [];
         if (savedSingle) records.push(JSON.parse(savedSingle) as RecordData);
-        savedRecord = records.find(
-          (candidate) =>
-            (email && candidate.email?.toLowerCase() === email) ||
-            (mobile && candidate.mobile === mobile),
-        ) ?? null;
+        savedRecord =
+          records.find(
+            (candidate) =>
+              (email && candidate.email?.toLowerCase() === email) ||
+              (mobile && candidate.mobile === mobile),
+          ) ?? null;
       } catch {
         savedRecord = null;
       }
@@ -473,7 +526,10 @@ export default function Home() {
       amount: totals.total,
       category: categoryName,
       badgeType: v.badge,
-    companions: v.accompanying === "Yes" ? (v.companionNames ?? []).slice(0, Number(v.companions || 0)) : [],
+      companions:
+        v.accompanying === "Yes"
+          ? (v.companionNames ?? []).slice(0, Number(v.companions || 0))
+          : [],
     };
     setRecord(payload);
     try {
@@ -482,7 +538,10 @@ export default function Home() {
       ) as RecordData[];
       const registrations = Array.isArray(stored) ? stored : [];
       registrations.push(payload);
-      localStorage.setItem("aroicon-registrations", JSON.stringify(registrations));
+      localStorage.setItem(
+        "aroicon-registrations",
+        JSON.stringify(registrations),
+      );
       localStorage.setItem("aroicon-registration", JSON.stringify(payload));
     } catch {}
     setStep("success");
@@ -491,15 +550,17 @@ export default function Home() {
   return (
     <main id="top">
       <div className="page-shell">
-        {step !== "success" && <div className="hero-banner">
-          <Image
-            src="/banner-01.webp"
-            alt="46th Annual Conference AROICON 2026, 3rd–6th December in Hyderabad"
-            fill
-            priority
-            sizes="(max-width: 900px) 100vw, 1200px"
-          />
-        </div>}
+        {step !== "success" && (
+          <div className="hero-banner">
+            <Image
+              src="/banner-01.webp"
+              alt="46th Annual Conference AROICON 2026, 3rd–6th December in Hyderabad"
+              fill
+              priority
+              sizes="(max-width: 900px) 100vw, 1200px"
+            />
+          </div>
+        )}
         {/* <div className="intro-row">
           <div>
             <div className="kicker">
@@ -670,7 +731,9 @@ export default function Home() {
                   <div className="notice missing form-notice">
                     <span>
                       <b>No existing registration found</b>
-                      <small>Complete the form below to register for AROICON 2026.</small>
+                      <small>
+                        Complete the form below to register for AROICON 2026.
+                      </small>
                     </span>
                     <button
                       className="notice-close"
@@ -867,18 +930,24 @@ export default function Home() {
                           placeholder="Number of persons"
                         />
                       </Field>
-                      {Array.from({ length: Math.min(Number(companions || 0), 10) }, (_, index) => (
-                        <Field
-                          key={index}
-                          label={`Accompanying person ${index + 1} name`}
-                          error={form.formState.errors.companionNames?.[index]?.message}
-                        >
-                          <input
-                            {...form.register(`companionNames.${index}`)}
-                            placeholder="Full name"
-                          />
-                        </Field>
-                      ))}
+                      {Array.from(
+                        { length: Math.min(Number(companions || 0), 10) },
+                        (_, index) => (
+                          <Field
+                            key={index}
+                            label={`Accompanying person ${index + 1} name`}
+                            error={
+                              form.formState.errors.companionNames?.[index]
+                                ?.message
+                            }
+                          >
+                            <input
+                              {...form.register(`companionNames.${index}`)}
+                              placeholder="Full name"
+                            />
+                          </Field>
+                        ),
+                      )}
                     </>
                   )}
                   <Field
@@ -965,7 +1034,8 @@ export default function Home() {
                 <div className="price-lines">
                   <div>
                     <span>
-                      Registration · {category === "member"
+                      Registration ·{" "}
+                      {category === "member"
                         ? "AROI Member"
                         : category === "nonMember"
                           ? "AROI Non Member"
@@ -981,9 +1051,7 @@ export default function Home() {
                   )}
                   {totals.companionCount > 0 && (
                     <div>
-                      <span>
-                        Accompany × {totals.companionCount}
-                      </span>
+                      <span>Accompany × {totals.companionCount}</span>
                       <b>{money(totals.extra)}</b>
                     </div>
                   )}

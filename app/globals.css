@@ -936,7 +936,7 @@ h1 {
   justify-content: space-between;
   padding: 18px 4px;
   color: #8892a1;
-  font-size: 10px;
+  font-size: 12px;
 }
 .footer b {
   color: #c22a85;
@@ -1750,15 +1750,43 @@ h1 {
     min-height: 0;
     padding: 4mm;
   }
-  .print-badge-name { margin: 0 0 2mm; font-size: 21px; }
-  .print-reg-label { font-size: 12px; }
-  .print-reg-number { margin: 2mm auto 3mm; padding: 2.5mm 5mm; font-size: 19px; }
-  .print-badge-qr { margin: 2mm auto; padding: 2mm; }
-  .print-badge-qr svg { width: 39mm; height: 39mm; }
-  .print-badge-event { margin: 3mm 0 1mm; font-size: 16px; }
-  .print-badge-date { font-size: 12px; }
-  .print-badge-category { margin: 3mm 0 1mm; padding: 2mm; font-size: 17px; }
-  .print-badge-note { margin-top: 1mm; font-size: 11px; line-height: 1.35; }
+  .print-badge-name {
+    margin: 0 0 2mm;
+    font-size: 21px;
+  }
+  .print-reg-label {
+    font-size: 12px;
+  }
+  .print-reg-number {
+    margin: 2mm auto 3mm;
+    padding: 2.5mm 5mm;
+    font-size: 19px;
+  }
+  .print-badge-qr {
+    margin: 2mm auto;
+    padding: 2mm;
+  }
+  .print-badge-qr svg {
+    width: 39mm;
+    height: 39mm;
+  }
+  .print-badge-event {
+    margin: 3mm 0 1mm;
+    font-size: 16px;
+  }
+  .print-badge-date {
+    font-size: 12px;
+  }
+  .print-badge-category {
+    margin: 3mm 0 1mm;
+    padding: 2mm;
+    font-size: 17px;
+  }
+  .print-badge-note {
+    margin-top: 1mm;
+    font-size: 11px;
+    line-height: 1.35;
+  }
 }
 .lookup-form {
   grid-template-columns: minmax(0, 1fr);
