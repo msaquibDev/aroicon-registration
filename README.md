@@ -16,6 +16,12 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Payments and database
+
+Copy `.env.example` to `.env.local` and set your MongoDB connection string and Cashfree App ID / Secret Key. Keep Cashfree credentials server-side. Start with `CASHFREE_ENV=sandbox`; set it to `production` only when using live Cashfree credentials. Set `NEXT_PUBLIC_APP_URL` to the public site URL when deploying.
+
+Cashfree should send payment webhooks to `https://<your-domain>/api/payments/webhook`. The app verifies the webhook signature and confirms successful payments against Cashfree before showing the registration confirmation.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

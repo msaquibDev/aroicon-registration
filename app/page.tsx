@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Controller, useForm, type Control } from "react-hook-form";
 import * as Select from "@radix-ui/react-select";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -87,6 +87,37 @@ type RecordData = {
   badgeType?: string;
   companions?: string[];
 };
+
+type CashfreeCheckout = {
+  checkout(options: {
+    paymentSessionId: string;
+    redirectTarget: "_self";
+  }): Promise<void>;
+};
+
+declare global {
+  interface Window {
+    Cashfree?: (options: { mode: "sandbox" | "production" }) => CashfreeCheckout;
+  }
+}
+
+async function openCashfreeCheckout(
+  paymentSessionId: string,
+  mode: "sandbox" | "production",
+) {
+  if (!window.Cashfree) {
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("Could not load Cashfree checkout."));
+      document.head.appendChild(script);
+    });
+  }
+  if (!window.Cashfree) throw new Error("Cashfree checkout is unavailable.");
+  const cashfree = window.Cashfree({ mode });
+  await cashfree.checkout({ paymentSessionId, redirectTarget: "_self" });
+}
 
 function Field({
   label,
@@ -288,7 +319,7 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
     receipt.setFont("helvetica", "normal");
     receipt.setFontSize(10);
     receipt.setTextColor(100, 112, 130);
-    receipt.text("Mock payment confirmed - frontend demonstration", 20, 130);
+    receipt.text("Payment confirmed by Cashfree", 20, 130);
     receipt.save(`${data.id}-receipt.pdf`);
   };
   return (
@@ -338,7 +369,7 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
             Amount paid <b>{money(data.amount)}</b>
           </span>
           <span>
-            <BadgeCheck size={16} /> Mock payment confirmed
+            <BadgeCheck size={16} /> Payment confirmed
           </span>
         </div>
         <div className="action-row">
@@ -391,6 +422,9 @@ export default function Home() {
   >("idle");
   const [existing, setExisting] = useState<RecordData | null>(null);
   const [record, setRecord] = useState<RecordData | null>(null);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
+  const [pendingOrderId, setPendingOrderId] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState("");
@@ -510,42 +544,57 @@ export default function Home() {
     setStep("success");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const submit = form.handleSubmit((v) => {
-    const id = `ARO26-${Math.floor(10000 + Math.random() * 89999)}`;
-    const categoryName =
-      v.category === "member"
-        ? "AROI Member"
-        : v.category === "nonMember"
-          ? "AROI Non Member"
-          : "PG Students";
-    const payload = {
-      name: `${v.title} ${v.name}`,
-      id,
-      email: v.email,
-      mobile: v.mobile,
-      amount: totals.total,
-      category: categoryName,
-      badgeType: v.badge,
-      companions:
-        v.accompanying === "Yes"
-          ? (v.companionNames ?? []).slice(0, Number(v.companions || 0))
-          : [],
-    };
-    setRecord(payload);
+  const verifyPayment = useCallback(async (orderId: string) => {
+    setPaymentLoading(true);
+    setPaymentError("");
+    setPendingOrderId(orderId);
     try {
-      const stored = JSON.parse(
-        localStorage.getItem("aroicon-registrations") ?? "[]",
-      ) as RecordData[];
-      const registrations = Array.isArray(stored) ? stored : [];
-      registrations.push(payload);
-      localStorage.setItem(
-        "aroicon-registrations",
-        JSON.stringify(registrations),
+      const response = await fetch(
+        `/api/payments/status?order_id=${encodeURIComponent(orderId)}`,
+        { cache: "no-store" },
       );
-      localStorage.setItem("aroicon-registration", JSON.stringify(payload));
-    } catch {}
-    setStep("success");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not verify payment.");
+      if (result.status === "PAID" && result.registration) {
+        setRecord(result.registration as RecordData);
+        setStep("success");
+        setPendingOrderId("");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        setPaymentError("Payment is not confirmed yet. If you completed payment, check again in a moment.");
+      }
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : "Could not verify payment.");
+    } finally {
+      setPaymentLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const orderId = new URLSearchParams(window.location.search).get("order_id");
+    if (!orderId) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    void verifyPayment(orderId);
+  }, [verifyPayment]);
+
+  const submit = form.handleSubmit(async (values) => {
+    setPaymentLoading(true);
+    setPaymentError("");
+    try {
+      const response = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      const order = await response.json();
+      if (!response.ok) throw new Error(order.error || "Could not start payment.");
+      setPendingOrderId(order.orderId);
+      await openCashfreeCheckout(order.paymentSessionId, order.mode);
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : "Could not start payment.");
+    } finally {
+      setPaymentLoading(false);
+    }
   });
   return (
     <main id="top">
@@ -1003,12 +1052,34 @@ export default function Home() {
                 <button
                   className="button primary full payment-button"
                   type="submit"
+                  disabled={paymentLoading}
                 >
-                  Proceed to mock payment <ArrowRight size={17} />
+                  {paymentLoading ? (
+                    <><span className="spinner" /> Connecting to payment…</>
+                  ) : (
+                    <>Proceed to payment <ArrowRight size={17} /></>
+                  )}
                 </button>
+                {paymentError && (
+                  <div className="notice missing payment-error" role="alert">
+                    <X size={17} />
+                    <span>
+                      <b>{paymentError}</b>
+                      {pendingOrderId && (
+                        <button
+                          className="text-button"
+                          type="button"
+                          disabled={paymentLoading}
+                          onClick={() => void verifyPayment(pendingOrderId)}
+                        >
+                          Check payment status
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                )}
                 <p className="secure-note">
-                  <ShieldCheck size={15} /> Secure registration · Payment
-                  gateway integration coming soon
+                  <ShieldCheck size={15} /> Secure payment powered by Cashfree
                 </p>
               </form>
               <aside className="summary-card">
@@ -1089,9 +1160,10 @@ export default function Home() {
           <Badge
             data={record}
             onBack={() => {
-              setStep("lookup");
+              setStep("form");
               setLookupState("idle");
               setExisting(null);
+              setPaymentError("");
               form.reset();
             }}
           />
