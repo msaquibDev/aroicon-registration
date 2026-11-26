@@ -1,4 +1,4 @@
-import { cashfreeConfig, cashfreeHeaders, getAppUrl } from "@/lib/cashfree";
+import { cashfreeConfig, cashfreeHeaders } from "@/lib/cashfree";
 import { getDatabase } from "@/lib/mongodb";
 import { sendPaymentStatusEmailOnce } from "@/lib/zeptomail";
 
@@ -67,12 +67,10 @@ export async function GET(request: Request) {
     const paymentAttemptId = latestPayment?.cf_payment_id
       ? String(latestPayment.cf_payment_id)
       : undefined;
-    if (statusChange.modifiedCount > 0 || paymentStatus === "PENDING") {
+    if (statusChange.modifiedCount > 0 && paymentStatus === "PAID") {
       await sendPaymentStatusEmailOnce(
         registrations,
         orderId,
-        paymentStatus,
-        getAppUrl(request),
         paymentAttemptId,
       );
     }

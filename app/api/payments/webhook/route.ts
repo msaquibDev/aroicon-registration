@@ -57,14 +57,12 @@ export async function POST(request: Request) {
         await sendPaymentStatusEmailOnce(
           registrations,
           orderId,
-          "PAID",
-          process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
           String(event?.data?.payment?.cf_payment_id ?? ""),
         );
       }
     } else if (paymentStatus === "FAILED" || paymentStatus === "USER_DROPPED") {
       const paymentId = String(event?.data?.payment?.cf_payment_id ?? "");
-      const result = await registrations.updateOne(
+      await registrations.updateOne(
         { cashfreeOrderId: orderId, paymentStatus: { $ne: "PAID" } },
         {
           $set: {
@@ -73,23 +71,6 @@ export async function POST(request: Request) {
             updatedAt: new Date(),
           },
         },
-      );
-      if (result.modifiedCount > 0) {
-        await sendPaymentStatusEmailOnce(
-          registrations,
-          orderId,
-          "FAILED",
-          process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
-          paymentId,
-        );
-      }
-    } else if (paymentStatus === "PENDING") {
-      await sendPaymentStatusEmailOnce(
-        registrations,
-        orderId,
-        "PENDING",
-        process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin,
-        String(event?.data?.payment?.cf_payment_id ?? ""),
       );
     }
     return Response.json({ received: true });

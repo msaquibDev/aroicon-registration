@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Collection, Document } from "mongodb";
 
-type EmailStatus = "PENDING" | "PAID" | "FAILED";
 type RegistrationDocument = {
   cashfreeOrderId: string;
   registrationId: string;
@@ -29,8 +28,6 @@ function getEmailConfig() {
 export async function sendPaymentStatusEmailOnce(
   registrations: Collection<Document>,
   orderId: string,
-  status: EmailStatus,
-  appUrl: string,
   attemptId?: string,
 ) {
   const config = getEmailConfig();
@@ -45,7 +42,7 @@ export async function sendPaymentStatusEmailOnce(
     .update(attemptId || orderId)
     .digest("hex")
     .slice(0, 16);
-  const notificationPath = `emailNotifications.${status.toLowerCase()}_${attemptKey}`;
+  const notificationPath = `emailNotifications.paid_${attemptKey}`;
   const claim = await registrations.updateOne(
     { cashfreeOrderId: orderId, [notificationPath]: { $ne: true } },
     { $set: { [notificationPath]: true } },
@@ -63,11 +60,6 @@ export async function sendPaymentStatusEmailOnce(
     event_date: "3–6 December 2026",
     event_location: "Hyderabad, India",
     support_email: "registration@aroicon2026.com",
-    is_success: status === "PAID",
-    is_pending: status === "PENDING",
-    is_failed: status === "FAILED",
-    show_retry: status === "FAILED",
-    action_url: `${appUrl}/`,
   };
 
   try {
@@ -80,7 +72,7 @@ export async function sendPaymentStatusEmailOnce(
       },
       body: JSON.stringify({
         template_key: config.templateKey,
-        client_reference: `${orderId}-${status}-${attemptKey}`,
+        client_reference: `${orderId}-PAID-${attemptKey}`,
         from: { address: config.from, name: "AROICON 2026 Registration" },
         to: [{ email_address: { address: registration.attendee.email, name: attendeeName } }],
         merge_info: content,
