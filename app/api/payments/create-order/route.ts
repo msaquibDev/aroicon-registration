@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { cashfreeConfig, cashfreeHeaders, getAppUrl } from "@/lib/cashfree";
+import { getAppUrl, initiateIciciSale, makeIciciTxnNo } from "@/lib/icici";
 import { getDatabase } from "@/lib/mongodb";
 
 const registrationSchema = z
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       (value.joint === "Yes" ? 2400 : 0) +
       (value.accompanying === "Yes" ? Number(value.companions) * 8700 : 0);
     const registrationId = `ARO26-${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
-    const orderId = `aro_${randomUUID().replaceAll("-", "")}`;
+    const merchantTxnNo = makeIciciTxnNo();
     const categoryName = {
       member: "AROI Member",
       nonMember: "AROI Non Member",
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     const registrations = database.collection("registrations");
     await registrations.insertOne({
       registrationId,
-      cashfreeOrderId: orderId,
+      latestTxnNo: merchantTxnNo,
       attendee: {
         title: value.title,
         name: value.name,
@@ -84,55 +84,53 @@ export async function POST(request: Request) {
       amount,
       currency: "INR",
       paymentStatus: "PENDING",
+      paymentAttempts: [{ merchantTxnNo, paymentStatus: "PENDING", createdAt: now }],
       createdAt: now,
       updatedAt: now,
     });
 
-    const config = cashfreeConfig();
-    const cashfreeResponse = await fetch(`${config.baseUrl}/orders`, {
-      method: "POST",
-      headers: { ...cashfreeHeaders(), "x-idempotency-key": orderId },
-      body: JSON.stringify({
-        order_id: orderId,
-        order_amount: amount,
-        order_currency: "INR",
-        customer_details: {
-          customer_id: registrationId,
-          customer_name: `${value.title} ${value.name}`,
-          customer_email: value.email,
-          customer_phone: value.mobile,
-        },
-        order_meta: {
-          return_url: `${getAppUrl(request)}/?order_id={order_id}`,
-        },
-        order_note: "AROICON 2026 registration",
-      }),
-      cache: "no-store",
-    });
-    const gatewayOrder = await cashfreeResponse.json();
-    if (!cashfreeResponse.ok || !gatewayOrder.payment_session_id) {
+    try {
+      const returnUrl = new URL("/api/payments/icici/return", getAppUrl(request));
+      returnUrl.searchParams.set("merchantTxnNo", merchantTxnNo);
+      const sale = await initiateIciciSale({
+        merchantTxnNo,
+        amount,
+        email: value.email.toLowerCase(),
+        mobile: value.mobile,
+        customerName: `${value.title} ${value.name}`
+          .normalize("NFKD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^\x20-\x7E]/g, "")
+          .slice(0, 45),
+        returnUrl: returnUrl.toString(),
+      });
       await registrations.updateOne(
-        { cashfreeOrderId: orderId },
-        { $set: { paymentStatus: "INITIATION_FAILED", updatedAt: new Date() } },
+        { latestTxnNo: merchantTxnNo },
+        { $set: { "paymentAttempts.0.initiatedAt": new Date(), updatedAt: new Date() } },
       );
-      console.error("Cashfree order creation failed", gatewayOrder);
-      return Response.json({ error: "Could not start payment. Please try again." }, { status: 502 });
+      return Response.json({
+        orderId: merchantTxnNo,
+        registrationId,
+        amount,
+        paymentUrl: sale.paymentUrl,
+      });
+    } catch (error) {
+      await registrations.updateOne(
+        { latestTxnNo: merchantTxnNo },
+        {
+          $set: {
+            paymentStatus: "FAILED",
+            "paymentAttempts.0.paymentStatus": "FAILED",
+            "paymentAttempts.0.updatedAt": new Date(),
+            updatedAt: new Date(),
+          },
+        },
+      );
+      console.error("ICICI sale initiation failed", error);
+      return Response.json({ error: "Could not start ICICI payment. Please try again." }, { status: 502 });
     }
-
-    await registrations.updateOne(
-      { cashfreeOrderId: orderId },
-      { $set: { cashfreePaymentSessionId: gatewayOrder.payment_session_id, updatedAt: new Date() } },
-    );
-
-    return Response.json({
-      orderId,
-      registrationId,
-      amount,
-      paymentSessionId: gatewayOrder.payment_session_id,
-      mode: config.mode,
-    });
   } catch (error) {
-    console.error("Payment order setup failed", error);
+    console.error("Payment setup failed", error);
     return Response.json({ error: "Payment setup is unavailable. Check server configuration." }, { status: 500 });
   }
 }

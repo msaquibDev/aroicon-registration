@@ -1,109 +1,112 @@
-import { cashfreeConfig, cashfreeHeaders } from "@/lib/cashfree";
+import { checkIciciTransaction, IciciStatusUnverifiedError } from "@/lib/icici";
 import { getDatabase } from "@/lib/mongodb";
-import { sendPaymentStatusEmailOnce } from "@/lib/zeptomail";
+import { sendSuccessfulPaymentEmailOnce } from "@/lib/zeptomail";
 
 export async function GET(request: Request) {
-  const orderId = new URL(request.url).searchParams.get("order_id");
-  if (!orderId || !/^aro_[a-f0-9]{32}$/.test(orderId)) {
-    return Response.json({ error: "Invalid order." }, { status: 400 });
+  const txnNo = new URL(request.url).searchParams.get("order_id");
+  if (!txnNo || !/^[A-Z0-9]{1,20}$/.test(txnNo)) {
+    return Response.json({ error: "Invalid transaction reference." }, { status: 400 });
   }
 
   try {
     const registrations = (await getDatabase()).collection("registrations");
-    const registration = await registrations.findOne({ cashfreeOrderId: orderId });
-    if (!registration) return Response.json({ error: "Order not found." }, { status: 404 });
+    const registration = await registrations.findOne({ "paymentAttempts.merchantTxnNo": txnNo });
+    if (!registration) return Response.json({ error: "Transaction not found." }, { status: 404 });
 
-    const config = cashfreeConfig();
-    const response = await fetch(`${config.baseUrl}/orders/${encodeURIComponent(orderId)}`, {
-      headers: cashfreeHeaders(),
-      cache: "no-store",
-    });
-    const gatewayOrder = await response.json();
-    if (!response.ok) {
-      console.error("Cashfree status lookup failed", gatewayOrder);
-      return Response.json({ error: "Could not verify payment yet." }, { status: 502 });
-    }
-
-    const paymentsResponse = await fetch(
-      `${config.baseUrl}/orders/${encodeURIComponent(orderId)}/payments`,
-      { headers: cashfreeHeaders(), cache: "no-store" },
+    const attempt = (registration.paymentAttempts ?? []).find(
+      (item: { merchantTxnNo: string }) => item.merchantTxnNo === txnNo,
     );
-    const payments = paymentsResponse.ok ? await paymentsResponse.json() : [];
-    if (!paymentsResponse.ok) {
-      console.error("Cashfree payment attempts lookup failed", payments);
-      return Response.json({ error: "Could not verify payment yet." }, { status: 502 });
-    }
-    const latestPayment = Array.isArray(payments)
-      ? [...payments].sort((a, b) => {
-          const aTime = Date.parse(a.payment_time || a.payment_completion_time || "") || 0;
-          const bTime = Date.parse(b.payment_time || b.payment_completion_time || "") || 0;
-          return bTime - aTime;
-        })[0]
-      : undefined;
+    if (!attempt) return Response.json({ error: "Transaction not found." }, { status: 404 });
 
-    const paid =
-      gatewayOrder.order_status === "PAID" &&
-      gatewayOrder.order_currency === registration.currency &&
-      Number(gatewayOrder.order_amount) === registration.amount;
-    const failedStatuses = ["FAILED", "USER_DROPPED", "CANCELLED", "VOID"];
-    const paymentStatus = paid
-      ? "PAID"
-      : gatewayOrder.order_status === "EXPIRED" || failedStatuses.includes(latestPayment?.payment_status)
-        ? "FAILED"
-        : "PENDING";
-    const statusChange = await registrations.updateOne(
-      { cashfreeOrderId: orderId, paymentStatus: { $ne: paymentStatus } },
+    if (registration.paymentStatus === "PAID" || attempt.paymentStatus === "PAID") {
+      await sendSuccessfulPaymentEmailOnce(registrations, txnNo);
+      return Response.json({
+        status: "PAID",
+        registration: {
+          name: `${registration.attendee.title} ${registration.attendee.name}`,
+          id: registration.registrationId,
+          email: registration.attendee.email,
+          mobile: registration.attendee.mobile,
+          amount: registration.amount,
+          category: registration.attendee.category,
+          badgeType: registration.attendee.badgeType,
+          companions: registration.attendee.companions,
+        },
+      });
+    }
+
+    if (attempt.paymentStatus === "FAILED" && attempt.callbackReceivedAt) {
+      return Response.json({
+        status: "FAILED",
+        registrationId: registration.registrationId,
+        amount: registration.amount,
+        merchantTxnNo: txnNo,
+        message: "ICICI confirmed that this payment did not complete. If your account was debited, wait for the bank reversal or contact registration support before retrying.",
+      });
+    }
+
+    let gateway;
+    try {
+      gateway = await checkIciciTransaction(txnNo);
+    } catch (error) {
+      if (!(error instanceof IciciStatusUnverifiedError)) throw error;
+      return Response.json({
+        status: "PENDING",
+        registrationId: registration.registrationId,
+        amount: registration.amount,
+        message: "ICICI has not returned a verifiable final status yet. Please wait and check again; do not pay again while this transaction is pending.",
+      });
+    }
+    if (gateway.status === "PAID" && gateway.amount !== registration.amount) {
+      console.error("ICICI amount mismatch", { txnNo, expected: registration.amount, received: gateway.amount });
+      return Response.json({ error: "Payment amount could not be verified." }, { status: 409 });
+    }
+
+    const now = new Date();
+    const latest = registration.latestTxnNo === txnNo;
+    await registrations.updateOne(
+      { _id: registration._id, "paymentAttempts.merchantTxnNo": txnNo },
       {
         $set: {
-          paymentStatus,
-          ...(paid ? { paidAt: new Date() } : {}),
-          ...(latestPayment?.cf_payment_id
-            ? { latestCashfreePaymentId: String(latestPayment.cf_payment_id) }
-            : {}),
-          updatedAt: new Date(),
+          "paymentAttempts.$.paymentStatus": gateway.status,
+          "paymentAttempts.$.checkedAt": now,
+          "paymentAttempts.$.gatewayResponse": gateway.response,
+          updatedAt: now,
+          ...(latest ? { paymentStatus: gateway.status } : {}),
+          ...(latest && gateway.status === "PAID" ? { paidAt: now } : {}),
         },
       },
     );
-    const paymentAttemptId = latestPayment?.cf_payment_id
-      ? String(latestPayment.cf_payment_id)
-      : undefined;
-    if (statusChange.modifiedCount > 0 && paymentStatus === "PAID") {
-      await sendPaymentStatusEmailOnce(
-        registrations,
-        orderId,
-        paymentAttemptId,
-      );
-    }
 
-    if (!paid) {
+    if (gateway.status === "PAID") {
+      await sendSuccessfulPaymentEmailOnce(registrations, txnNo);
       return Response.json({
-        status: paymentStatus,
-        registrationId: registration.registrationId,
-        amount: registration.amount,
-        ...(paymentStatus === "FAILED"
-          ? { paymentSessionId: registration.cashfreePaymentSessionId, mode: config.mode }
-          : {}),
-        message:
-          paymentStatus === "FAILED"
-            ? "Cashfree reports that the payment did not complete. If your account was debited, please wait for the bank reversal or contact registration support before trying again."
-            : "Payment is still being processed. Please do not pay again while the status is pending.",
+        status: "PAID",
+        registration: {
+          name: `${registration.attendee.title} ${registration.attendee.name}`,
+          id: registration.registrationId,
+          email: registration.attendee.email,
+          mobile: registration.attendee.mobile,
+          amount: registration.amount,
+          category: registration.attendee.category,
+          badgeType: registration.attendee.badgeType,
+          companions: registration.attendee.companions,
+        },
       });
     }
+
     return Response.json({
-      status: "PAID",
-      registration: {
-        name: `${registration.attendee.title} ${registration.attendee.name}`,
-        id: registration.registrationId,
-        email: registration.attendee.email,
-        mobile: registration.attendee.mobile,
-        amount: registration.amount,
-        category: registration.attendee.category,
-        badgeType: registration.attendee.badgeType,
-        companions: registration.attendee.companions,
-      },
+      status: gateway.status,
+      registrationId: registration.registrationId,
+      amount: registration.amount,
+      ...(gateway.status === "FAILED" && latest ? { merchantTxnNo: txnNo } : {}),
+      message:
+        gateway.status === "FAILED"
+          ? "ICICI confirmed that this payment did not complete. If your account was debited, wait for the bank reversal or contact registration support before retrying."
+          : "Payment is still being processed. Please do not pay again while the status is pending.",
     });
   } catch (error) {
-    console.error("Payment status check failed", error);
-    return Response.json({ error: "Could not verify payment yet." }, { status: 500 });
+    console.error("ICICI payment status check failed", error);
+    return Response.json({ error: "Could not verify payment yet." }, { status: 502 });
   }
 }

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { Collection, Document } from "mongodb";
 
 type RegistrationDocument = {
-  cashfreeOrderId: string;
+  latestTxnNo: string;
+  paymentAttempts: Array<{ merchantTxnNo: string }>;
   registrationId: string;
   amount: number;
   attendee: {
@@ -25,9 +26,9 @@ function getEmailConfig() {
   return { token, from, templateKey, endpoint };
 }
 
-export async function sendPaymentStatusEmailOnce(
+export async function sendSuccessfulPaymentEmailOnce(
   registrations: Collection<Document>,
-  orderId: string,
+  merchantTxnNo: string,
   attemptId?: string,
 ) {
   const config = getEmailConfig();
@@ -36,15 +37,15 @@ export async function sendPaymentStatusEmailOnce(
     return;
   }
 
-  const registration = await registrations.findOne({ cashfreeOrderId: orderId }) as RegistrationDocument | null;
+  const registration = await registrations.findOne({ "paymentAttempts.merchantTxnNo": merchantTxnNo }) as RegistrationDocument | null;
   if (!registration) return;
   const attemptKey = createHash("sha256")
-    .update(attemptId || orderId)
+    .update(attemptId || merchantTxnNo)
     .digest("hex")
     .slice(0, 16);
   const notificationPath = `emailNotifications.paid_${attemptKey}`;
   const claim = await registrations.updateOne(
-    { cashfreeOrderId: orderId, [notificationPath]: { $ne: true } },
+    { "paymentAttempts.merchantTxnNo": merchantTxnNo, [notificationPath]: { $ne: true } },
     { $set: { [notificationPath]: true } },
   );
   if (claim.modifiedCount === 0) return;
@@ -53,7 +54,7 @@ export async function sendPaymentStatusEmailOnce(
   const content = {
     name: attendeeName,
     registration_id: registration.registrationId,
-    cashfree_order_id: orderId,
+    merchant_txn_no: merchantTxnNo,
     category: registration.attendee.category,
     amount: `₹${registration.amount.toLocaleString("en-IN")}`,
     event_name: "AROICON 2026",
@@ -72,7 +73,7 @@ export async function sendPaymentStatusEmailOnce(
       },
       body: JSON.stringify({
         template_key: config.templateKey,
-        client_reference: `${orderId}-PAID-${attemptKey}`,
+        client_reference: `${merchantTxnNo}-PAID-${attemptKey}`,
         from: { address: config.from, name: "AROICON 2026 Registration" },
         to: [{ email_address: { address: registration.attendee.email, name: attendeeName } }],
         merge_info: content,
@@ -82,14 +83,14 @@ export async function sendPaymentStatusEmailOnce(
     });
     if (!response.ok) {
       await registrations.updateOne(
-        { cashfreeOrderId: orderId },
+        { "paymentAttempts.merchantTxnNo": merchantTxnNo },
         { $unset: { [notificationPath]: "" } },
       );
       console.error(`ZeptoMail request failed with HTTP ${response.status}.`);
     }
   } catch (error) {
     await registrations.updateOne(
-      { cashfreeOrderId: orderId },
+      { "paymentAttempts.merchantTxnNo": merchantTxnNo },
       { $unset: { [notificationPath]: "" } },
     );
     console.error("ZeptoMail request failed.", error);

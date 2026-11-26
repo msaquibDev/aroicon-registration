@@ -91,37 +91,6 @@ type RecordData = {
   companions?: string[];
 };
 
-type CashfreeCheckout = {
-  checkout(options: {
-    paymentSessionId: string;
-    redirectTarget: "_self";
-  }): Promise<void>;
-};
-
-declare global {
-  interface Window {
-    Cashfree?: (options: { mode: "sandbox" | "production" }) => CashfreeCheckout;
-  }
-}
-
-async function openCashfreeCheckout(
-  paymentSessionId: string,
-  mode: "sandbox" | "production",
-) {
-  if (!window.Cashfree) {
-    await new Promise<void>((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Could not load Cashfree checkout."));
-      document.head.appendChild(script);
-    });
-  }
-  if (!window.Cashfree) throw new Error("Cashfree checkout is unavailable.");
-  const cashfree = window.Cashfree({ mode });
-  await cashfree.checkout({ paymentSessionId, redirectTarget: "_self" });
-}
-
 function Field({
   label,
   error,
@@ -322,7 +291,7 @@ function Badge({ data, onBack }: { data: RecordData; onBack: () => void }) {
     receipt.setFont("helvetica", "normal");
     receipt.setFontSize(10);
     receipt.setTextColor(100, 112, 130);
-    receipt.text("Payment confirmed by Cashfree", 20, 130);
+    receipt.text("Payment confirmed by ICICI Bank", 20, 130);
     receipt.save(`${data.id}-receipt.pdf`);
   };
   return (
@@ -422,8 +391,7 @@ type PaymentOutcome = {
   message: string;
   registrationId?: string;
   amount?: number;
-  paymentSessionId?: string;
-  mode?: "sandbox" | "production";
+  merchantTxnNo?: string;
 };
 
 export default function Home() {
@@ -580,8 +548,7 @@ export default function Home() {
           message: result.message || "Payment is still being verified. Please check again shortly.",
           registrationId: result.registrationId,
           amount: result.amount,
-          paymentSessionId: result.paymentSessionId,
-          mode: result.mode,
+          merchantTxnNo: result.merchantTxnNo,
         });
         setStep("paymentStatus");
       }
@@ -616,7 +583,7 @@ export default function Home() {
       const order = await response.json();
       if (!response.ok) throw new Error(order.error || "Could not start payment.");
       setPendingOrderId(order.orderId);
-      await openCashfreeCheckout(order.paymentSessionId, order.mode);
+      window.location.assign(order.paymentUrl);
     } catch (error) {
       setPaymentError(error instanceof Error ? error.message : "Could not start payment.");
     } finally {
@@ -625,13 +592,21 @@ export default function Home() {
   });
 
   const retryPayment = async () => {
-    if (!paymentOutcome?.paymentSessionId || !paymentOutcome.mode) return;
+    if (!paymentOutcome?.merchantTxnNo) return;
     setPaymentLoading(true);
     setPaymentError("");
     try {
-      await openCashfreeCheckout(paymentOutcome.paymentSessionId, paymentOutcome.mode);
+      const response = await fetch("/api/payments/retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ merchantTxnNo: paymentOutcome.merchantTxnNo }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not start another payment attempt.");
+      setPendingOrderId(result.orderId);
+      window.location.assign(result.paymentUrl);
     } catch (error) {
-      setPaymentError(error instanceof Error ? error.message : "Could not reopen Cashfree checkout.");
+      setPaymentError(error instanceof Error ? error.message : "Could not start another payment attempt.");
     } finally {
       setPaymentLoading(false);
     }
@@ -1119,7 +1094,7 @@ export default function Home() {
                   </div>
                 )}
                 <p className="secure-note">
-                  <ShieldCheck size={15} /> Secure payment powered by Cashfree
+                  <ShieldCheck size={15} /> Secure payment powered by ICICI Bank
                 </p>
               </form>
               <aside className="summary-card">
@@ -1241,7 +1216,7 @@ export default function Home() {
                 </div>
               )}
               <div className="action-row payment-result-actions">
-                {paymentOutcome.status === "FAILED" && paymentOutcome.paymentSessionId ? (
+                {paymentOutcome.status === "FAILED" && paymentOutcome.merchantTxnNo ? (
                   <button
                     className="button primary"
                     type="button"
@@ -1274,7 +1249,7 @@ export default function Home() {
                 </button>
               )}
               <p className="secure-note">
-                <ShieldCheck size={15} /> We confirm payment status directly with Cashfree.
+                <ShieldCheck size={15} /> We confirm payment status directly with ICICI Bank.
               </p>
             </div>
           </section>

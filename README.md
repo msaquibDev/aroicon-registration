@@ -18,9 +18,11 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Payments and database
 
-Copy `.env.example` to `.env.local` and set your MongoDB connection string and Cashfree App ID / Secret Key. Keep Cashfree credentials server-side. Start with `CASHFREE_ENV=sandbox`; set it to `production` only when using live Cashfree credentials. Set `NEXT_PUBLIC_APP_URL` to the public site URL when deploying.
+Copy `.env.example` to `.env.local` and set your MongoDB connection string and ICICI merchant ID / HMAC secret. Keep all gateway credentials server-side. Start with `ICICI_ENV=uat`; set it to `production` only after ICICI provides live credentials and confirms the live endpoint. Set `NEXT_PUBLIC_APP_URL` to the public HTTPS site URL when deploying so ICICI can return users to the registration page. Set `ICICI_AGGREGATOR_ID` only if ICICI has issued one.
 
-Cashfree should send payment webhooks to `https://<your-domain>/api/payments/webhook`. The app verifies the webhook signature and confirms successful payments against Cashfree before showing the registration confirmation.
+After ICICI enables your merchant account, register `https://<your-domain>/api/payments/icici/return` as the return URL. The browser return is not treated as proof of payment: the app checks each transaction directly with ICICI before showing a registration confirmation. Pending transactions remain pending and cannot be retried until ICICI confirms failure. Only confirmed successful payments send the ZeptoMail template email.
+
+Refunds use `POST /api/payments/refund` with `Authorization: Bearer <ICICI_REFUND_API_TOKEN>` and JSON `{ "merchantTxnNo": "<original sale transaction>", "amount": 100.00 }`. This endpoint is protected and submits a refund request; its response remains pending until final status is confirmed with ICICI. Never expose the refund token in browser code.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
